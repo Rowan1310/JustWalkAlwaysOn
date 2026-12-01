@@ -1,0 +1,9 @@
+{
+  "Name": "Just Walk Always On",
+  "Author": "Rowan1310 (independent remake)",
+  "Version": "1.0.0",
+  "Description": "Always speeds up villager walking. No toggle key required.",
+  "UniqueID": "Rowan1310.JustWalkAlwaysOn",
+  "EntryDll": "JustWalkAlwaysOn.dll",
+  "MinimumApiVersion": "4.1.0"
+}
