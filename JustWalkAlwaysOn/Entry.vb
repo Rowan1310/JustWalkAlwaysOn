@@ -1,5 +1,6 @@
 Imports System
 Imports System.Collections.Generic
+Imports System.Reflection
 Imports StardewModdingAPI
 Imports StardewModdingAPI.Events
 Imports StardewValley
@@ -11,12 +12,14 @@ Public Class Entry
     Private ReadOnly _originalSpeeds As New Dictionary(Of NPC, Integer)()
     Private _wasEventActive As Boolean = False
 
+    Private Shared ReadOnly InstanceFlags As BindingFlags = BindingFlags.Instance Or BindingFlags.Public Or BindingFlags.NonPublic Or BindingFlags.FlattenHierarchy
+
     Public Overrides Sub Entry(helper As IModHelper)
         _config = helper.ReadConfig(Of ModConfig)()
         _config.Normalize()
 
-        helper.Events.GameLoop.UpdateTicked += AddressOf OnUpdateTicked
-        helper.Events.GameLoop.ReturnedToTitle += AddressOf OnReturnedToTitle
+        AddHandler helper.Events.GameLoop.UpdateTicked, AddressOf OnUpdateTicked
+        AddHandler helper.Events.GameLoop.ReturnedToTitle, AddressOf OnReturnedToTitle
 
         Monitor.Log("Just Walk Always On loaded. NPC speed boost is permanently enabled.", LogLevel.Info)
     End Sub
@@ -47,12 +50,12 @@ Public Class Entry
             End If
 
             For Each npc As NPC In location.characters
-                If npc Is Nothing OrElse Not npc.isVillager() Then
+                If npc Is Nothing OrElse Not IsVillagerNpc(npc) Then
                     Continue For
                 End If
 
                 If Not _originalSpeeds.ContainsKey(npc) Then
-                    _originalSpeeds.Add(npc, npc.Speed)
+                    _originalSpeeds.Add(npc, GetNpcSpeed(npc))
                 End If
 
                 Dim originalSpeed As Integer = _originalSpeeds(npc)
@@ -63,15 +66,58 @@ Public Class Entry
                     boostedSpeed = Math.Min(boostedSpeed, _config.SpeedCap)
                 End If
 
-                npc.Speed = boostedSpeed
+                SetNpcSpeed(npc, boostedSpeed)
             Next
         Next
+    End Sub
+
+    Private Shared Function IsVillagerNpc(npc As NPC) As Boolean
+        ' Reflection avoids VB's case-insensitive ambiguity between isVillager and IsVillager.
+        Dim method As MethodInfo = npc.GetType().GetMethod("isVillager", InstanceFlags, Nothing, Type.EmptyTypes, Nothing)
+        If method Is Nothing Then
+            Return False
+        End If
+
+        Dim result As Object = method.Invoke(npc, Nothing)
+        Return result IsNot Nothing AndAlso Convert.ToBoolean(result)
+    End Function
+
+    Private Shared Function GetNpcSpeed(npc As NPC) As Integer
+        ' The game API exposes speed members with names which collide in VB.
+        ' Read the underlying field by its exact C# name to avoid compile-time ambiguity.
+        Dim speedField As FieldInfo = npc.GetType().GetField("speed", InstanceFlags)
+        If speedField IsNot Nothing Then
+            Return Convert.ToInt32(speedField.GetValue(npc))
+        End If
+
+        Dim speedProperty As PropertyInfo = npc.GetType().GetProperty("Speed", InstanceFlags)
+        If speedProperty IsNot Nothing AndAlso speedProperty.CanRead Then
+            Return Convert.ToInt32(speedProperty.GetValue(npc))
+        End If
+
+        Throw New MissingMemberException(npc.GetType().FullName, "speed")
+    End Function
+
+    Private Shared Sub SetNpcSpeed(npc As NPC, value As Integer)
+        Dim speedField As FieldInfo = npc.GetType().GetField("speed", InstanceFlags)
+        If speedField IsNot Nothing Then
+            speedField.SetValue(npc, value)
+            Return
+        End If
+
+        Dim speedProperty As PropertyInfo = npc.GetType().GetProperty("Speed", InstanceFlags)
+        If speedProperty IsNot Nothing AndAlso speedProperty.CanWrite Then
+            speedProperty.SetValue(npc, value)
+            Return
+        End If
+
+        Throw New MissingMemberException(npc.GetType().FullName, "speed")
     End Sub
 
     Private Sub RestoreAll()
         For Each pair As KeyValuePair(Of NPC, Integer) In _originalSpeeds
             If pair.Key IsNot Nothing Then
-                pair.Key.Speed = pair.Value
+                SetNpcSpeed(pair.Key, pair.Value)
             End If
         Next
 
