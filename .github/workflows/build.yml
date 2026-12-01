@@ -1,0 +1,48 @@
+name: Build Just Walk Always On
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 6.0.x
+
+      - name: Restore dependencies
+        run: dotnet restore JustWalkAlwaysOn/JustWalkAlwaysOn.vbproj
+
+      - name: Build mod
+        run: dotnet build JustWalkAlwaysOn/JustWalkAlwaysOn.vbproj --configuration Release --no-restore
+
+      - name: Prepare mod package
+        shell: bash
+        run: |
+          mkdir -p artifact/JustWalkAlwaysOn
+          cp JustWalkAlwaysOn/bin/Release/net6.0/JustWalkAlwaysOn.dll artifact/JustWalkAlwaysOn/
+          cp JustWalkAlwaysOn/manifest.json artifact/JustWalkAlwaysOn/
+          cp JustWalkAlwaysOn/config.json artifact/JustWalkAlwaysOn/
+          cd artifact
+          zip -r JustWalkAlwaysOn.zip JustWalkAlwaysOn
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JustWalkAlwaysOn
+          path: artifact/JustWalkAlwaysOn.zip
+          if-no-files-found: error
+          
